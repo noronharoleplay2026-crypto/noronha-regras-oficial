@@ -464,7 +464,7 @@ async function carregarPerfil(token,expiresIn){
 async function atualizarAuth(){ if(!auth||auth.demo) return; try{ await carregarPerfil(auth.token,3600); }catch(e){ auth=null; saveAuth(); } render(); }
 async function tratarRetornoOAuth(){
   const h=location.hash;
-  if(!h.startsWith("#access_token=")&&!h.startsWith("#error=")) return;
+  if(!/[#&](access_token|error)=/.test(h)) return;
   const p=new URLSearchParams(h.slice(1));
   const ret=store.sget("nrp_ret")||"#/denunciar";
   history.replaceState(null,"",location.pathname+location.search+ret);
