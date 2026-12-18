@@ -5,7 +5,8 @@
    Variáveis (Settings > Variables do Worker):
      GUILD_ID         ID do servidor Discord da Noronha
      CLIENT_ID        Client ID do aplicativo no Discord Developer Portal
-     STAFF_ROLE_IDS   IDs dos cargos de staff, separados por vírgula
+     STAFF_ROLE_IDS   (opcional) cargos de staff, separados por vírgula. Padrão: 1401059059486167182
+     PLAYER_ROLE_IDS  (opcional) cargos de jogador, separados por vírgula. Padrão: 1401568949547569306
      ALLOWED_ORIGIN   Endereço do seu site SEM caminho, ex.: https://seuusuario.github.io
      WEBHOOK_URL      (opcional) webhook do canal da staff para avisar novos tickets
      PING_ROLE_ID     (opcional) cargo que será marcado no aviso
@@ -17,6 +18,8 @@ const DISCORD = "https://discord.com/api/v10";
 const TIPOS = ["suporte", "denuncia", "bug", "revisao"];
 const NOMES = { suporte: "Suporte", denuncia: "Denúncia", bug: "Bug", revisao: "Revisão de punição" };
 const STATUS = ["aberto", "atendendo", "fechado"];
+const STAFF_PADRAO = "1401059059486167182";   // cargo STAFF: atende tickets
+const JOGADOR_PADRAO = "1401568949547569306"; // cargo JOGADOR: abre tickets e vê os próprios
 
 class HttpError extends Error {
   constructor(status, msg) { super(msg); this.status = status; }
@@ -70,12 +73,15 @@ async function autenticar(req, env) {
   if (!a.ok) throw new HttpError(401, "Sessão expirada. Conecte com o Discord de novo.");
   const info = await a.json();
   if (env.CLIENT_ID && info.application?.id !== env.CLIENT_ID) throw new HttpError(401, "Token de outro aplicativo.");
-  if (!m.ok) throw new HttpError(403, "Você precisa estar no Discord da Noronha.");
+  if (!m.ok) throw new HttpError(403, "Você precisa estar no Discord da cidade.");
   const mem = await m.json();
   const u = info.user;
-  const staffIds = (env.STAFF_ROLE_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  const staff = (mem.roles || []).some(r => staffIds.includes(r));
-  return { id: u.id, nome: u.global_name || u.username, avatar: u.avatar, staff };
+  const lista = (v, padrao) => (v || padrao).split(",").map(s => s.trim()).filter(Boolean);
+  const roles = mem.roles || [];
+  const staff = roles.some(r => lista(env.STAFF_ROLE_IDS, STAFF_PADRAO).includes(r));
+  const jogador = roles.some(r => lista(env.PLAYER_ROLE_IDS, JOGADOR_PADRAO).includes(r));
+  if (!staff && !jogador) throw new HttpError(403, "Você precisa do cargo de jogador no Discord da cidade.");
+  return { id: u.id, nome: mem.nick || u.global_name || u.username, avatar: u.avatar, staff };
 }
 
 const chave = id => "t:" + String(id).padStart(6, "0");

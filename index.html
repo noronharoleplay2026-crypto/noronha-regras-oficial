@@ -97,6 +97,7 @@ p{margin:0 0 16px;max-width:780px}
 .banner h1{font:800 clamp(34px,5vw,56px)/1.04 "Bricolage Grotesque",Figtree,sans-serif;letter-spacing:-.025em;margin:0 0 12px;color:#fff;text-shadow:0 2px 20px rgba(0,0,0,.35)}
 .banner h1 em{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;padding-right:.08em}
 .banner .lead{color:#e6dcf7;font-size:18px;margin:0;max-width:480px}
+.banner .hello{margin:0 0 6px;color:#ffd7a0;font-weight:600;font-size:16px}
 .banner .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
 .banner .btn:not(.primary):not(.discord){color:#fff;border-color:rgba(255,255,255,.35)}
 .banner .chars{position:absolute;right:0;top:0;height:100%;width:auto;max-width:62%;object-fit:cover;object-position:right top;pointer-events:none;
@@ -232,7 +233,7 @@ textarea.in{min-height:190px;resize:vertical}
   .menu-btn{display:inline-flex}
   .topnav a:not(.cta){display:none}
   .topnav{margin-left:0}
-  .userchip b{display:none}
+  .userchip b{max-width:96px}
   .side{position:fixed;inset:64px 0 0 0;height:auto;z-index:15;background:var(--panel-solid);transform:translateX(-100%);transition:transform .2s;border-right:0}
   body.open .side{transform:none}
   body.wide .side{display:block}
@@ -244,6 +245,10 @@ textarea.in{min-height:190px;resize:vertical}
   .brand span{display:none}
 }
 @media (max-width:700px){
+  .top{padding:0 12px;gap:8px}
+  .btn{padding:0 11px}
+  .userchip b{max-width:72px}
+  .userchip .tag,.userchip .linkbtn{display:none}
   .banner,.banner.home{flex-direction:column;align-items:stretch;min-height:0}
   .banner-text,.banner.home .banner-text{max-width:none;padding:26px 22px 6px}
   .banner.home .banner-text{grid-template-columns:1fr;gap:16px}
@@ -260,7 +265,7 @@ textarea.in{min-height:190px;resize:vertical}
 <body>
 
 <header class="top">
-  <button class="btn menu-btn" id="menuBtn" aria-label="Abrir menu">Menu</button>
+  <button class="btn menu-btn" id="menuBtn" aria-label="Abrir menu">☰</button>
   <a class="brand" href="#/inicio"><img id="logoTop" alt="Logo" width="40" height="40"><span id="siteName"></span></a>
   <nav class="topnav" id="topnav" aria-label="Principal"></nav>
   <span class="spacer"></span>
@@ -290,7 +295,8 @@ const CONFIG = {
   discordConvite: "https://discord.gg/YnZxAUdBPy",
   clientId: "",        // "Client ID" do aplicativo no Discord Developer Portal
   guildId: "",         // ID do servidor Noronha (clique direito no servidor > Copiar ID)
-  staffRoleIds: [],    // IDs dos cargos que podem atender tickets, ex.: ["123456789012345678"]
+  staffRoleIds: ["1401059059486167182"],   // cargo STAFF: vê o Painel staff e atende os tickets
+  playerRoleIds: ["1401568949547569306"],  // cargo JOGADOR: abre ticket e vê Meus tickets
   apiUrl: ""           // endereço do Worker (veja o arquivo LEIA-ME.md)
 };
 /* Enquanto clientId e apiUrl estiverem vazios, o site roda em MODO DEMONSTRAÇÃO
@@ -410,7 +416,7 @@ const STATUS={aberto:"Aberto",atendendo:"Em atendimento",fechado:"Fechado"};
 
 /* ---------- login com Discord ---------- */
 let auth = null;
-(function(){ try{const j=JSON.parse(store.get("nrp_auth")||"null"); if(j&&j.exp>Date.now()) auth=j;}catch(e){} })();
+(function(){ try{const j=JSON.parse(store.get("nrp_auth")||"null"); if(j&&j.exp>Date.now()&&j.autorizado!==undefined) auth=j;}catch(e){} })();
 const saveAuth = () => auth ? store.set("nrp_auth",JSON.stringify(auth)) : store.del("nrp_auth");
 
 function avatarUrl(u){
@@ -429,7 +435,7 @@ function loginDiscord(ret){
 }
 function demoLogin(role){
   const staff=role==="staff";
-  auth={demo:true,token:"demo",exp:Date.now()+864e5,membro:true,staff,user:{id:staff?"demo-staff":"demo-player",nome:staff?"Staff Demo":"Jogador Demo",avatar:null}};
+  auth={demo:true,token:"demo",exp:Date.now()+864e5,membro:true,staff,jogador:!staff,autorizado:true,user:{id:staff?"demo-staff":"demo-player",nome:staff?"Staff Demo":"Jogador Demo",avatar:null}};
   saveAuth(); render();
 }
 function logout(){ auth=null; saveAuth(); location.hash="#/inicio"; render(); }
@@ -442,13 +448,17 @@ async function carregarPerfil(token,expiresIn){
   const ur=await fetch("https://discord.com/api/v10/users/@me",{headers:h});
   if(!ur.ok) throw new Error("Não foi possível ler seu perfil do Discord.");
   const u=await ur.json();
-  let membro=false, staff=false;
+  let membro=false, staff=false, jogador=false, nomeNoServidor=null;
   const gid=await resolveGuildId();
   if(gid){
     const mr=await fetch(`https://discord.com/api/v10/users/@me/guilds/${gid}/member`,{headers:h});
-    if(mr.ok){ const m=await mr.json(); membro=true; staff=(m.roles||[]).some(r=>CONFIG.staffRoleIds.includes(r)); }
+    if(mr.ok){
+      const m=await mr.json(), roles=m.roles||[]; membro=true; nomeNoServidor=m.nick||null;
+      staff=roles.some(r=>CONFIG.staffRoleIds.includes(r));
+      jogador=CONFIG.playerRoleIds.length?roles.some(r=>CONFIG.playerRoleIds.includes(r)):true;
+    }
   }
-  auth={token,exp:Date.now()+Math.max(60,(expiresIn||600000)-120)*1000,membro,staff,user:{id:u.id,nome:u.global_name||u.username,avatar:u.avatar}};
+  auth={token,exp:Date.now()+Math.max(60,(expiresIn||600000)-120)*1000,membro,staff,jogador,autorizado:staff||jogador,user:{id:u.id,nome:nomeNoServidor||u.global_name||u.username,avatar:u.avatar}};
   saveAuth();
 }
 async function atualizarAuth(){ if(!auth||auth.demo) return; try{ await carregarPerfil(auth.token,3600); }catch(e){ auth=null; saveAuth(); } render(); }
@@ -517,7 +527,7 @@ function banner(titulo,lead,extra){
 }
 function bannerHome(p){
   return `<section class="banner home"><div class="banner-text"><img class="logo-big" src="${IMG.icon}" alt="Logo ${esc(SITE.nome)}"><div>
-    <h1>Regras da <em>cidade</em>.</h1><p class="lead">${p.lead}</p>
+    ${auth?`<p class="hello">Olá, <b>${esc(auth.user.nome)}</b></p>`:""}<h1>Regras da <em>cidade</em>.</h1><p class="lead">${p.lead}</p>
     <div class="actions"><a class="btn primary" href="#/normas-do-discord">Ler as regras</a><a class="btn" href="#/denunciar">Denunciar</a><a class="btn" href="${CONFIG.discordConvite}" target="_blank" rel="noopener">Entrar no Discord</a></div></div></div>
     <img class="chars" src="${IMG.trio}" alt="Personagens da cidade"></section>`;
 }
@@ -528,11 +538,12 @@ function loginHTML(){
     <h2>${esc(SITE.nome)}</h2><p class="sub">quer conhecer a sua conta do Discord</p>
     <div class="perm"><p>Isso permitirá ao site:</p><ul>
       <li>Ver seu nome de usuário e avatar</li>
-      <li>Confirmar se você está no Discord da Noronha e quais cargos você tem</li>
+      <li>Vincular sua conta do Discord ao site</li>
+      <li>Confirmar que você está no Discord da cidade e qual cargo você tem</li>
       <li class="no">Ler suas mensagens ou acessar sua senha</li></ul></div>
     ${DEMO?`<div class="btns"><button class="btn discord big" id="demoPlayer">Entrar como jogador (demo)</button><button class="btn big" id="demoStaff">Entrar como staff (demo)</button></div>`
           :`<button class="btn discord big" id="btnLogin">Conectar com o Discord</button>`}
-    <p class="note">Você precisa estar no <a href="${CONFIG.discordConvite}" target="_blank" rel="noopener">Discord da Noronha</a> para abrir tickets.</p></div>`;
+    <p class="note">Para abrir tickets você precisa <b>vincular sua conta do Discord</b>, estar no <a href="${CONFIG.discordConvite}" target="_blank" rel="noopener">Discord da cidade</a> e ter o cargo de jogador.</p></div>`;
 }
 function bindLogin(ret){
   const l=$("#btnLogin"); if(l) l.onclick=()=>loginDiscord(ret);
@@ -541,8 +552,13 @@ function bindLogin(ret){
 }
 function entrarHTML(){
   return `<div class="login"><div class="login-top"><img src="${IMG.icon}" alt=""></div><h2>Falta só entrar no servidor</h2>
-    <p class="sub">Você está conectado como <b>${esc(auth.user.nome)}</b>, mas não está no Discord da Noronha.</p>
+    <p class="sub">Você está conectado como <b>${esc(auth.user.nome)}</b>, mas não está no Discord da cidade. É preciso estar no servidor para abrir tickets.</p>
     <div class="btns"><a class="btn discord big" href="${CONFIG.discordConvite}" target="_blank" rel="noopener">Entrar no Discord da Noronha</a><button class="btn big" id="btnVerificar">Já entrei, verificar de novo</button></div></div>`;
+}
+function semCargoHTML(){
+  return `<div class="login"><div class="login-top"><img src="${IMG.icon}" alt=""></div><h2>Você ainda não tem o cargo de jogador</h2>
+    <p class="sub">Você está conectado como <b>${esc(auth.user.nome)}</b> e está no Discord da cidade, mas precisa ter o <b>cargo de jogador</b> para abrir tickets.</p>
+    <div class="btns"><a class="btn discord big" href="${CONFIG.discordConvite}" target="_blank" rel="noopener">Abrir o Discord da cidade</a><button class="btn big" id="btnVerificar">Já recebi o cargo, verificar de novo</button></div></div>`;
 }
 function bindEntrar(){ const b=$("#btnVerificar"); if(b) b.onclick=atualizarAuth; }
 
@@ -550,6 +566,7 @@ function bindEntrar(){ const b=$("#btnVerificar"); if(b) b.onclick=atualizarAuth
 function portao(ret){
   if(!auth) return {html:loginHTML(),after:()=>bindLogin(ret)};
   if(!auth.membro) return {html:entrarHTML(),after:bindEntrar};
+  if(!auth.autorizado) return {html:semCargoHTML(),after:bindEntrar};
   return null;
 }
 
@@ -591,7 +608,7 @@ function pagDenunciar(){
       <div class="field"><label for="fTitulo">Título <small>uma linha que já diga o assunto</small></label><input class="in" id="fTitulo" maxlength="120"></div>
       <div class="field" id="boxIds"><label for="fIds"><span id="lbIds"></span><small>opcional, separe por vírgula</small></label><input class="in" id="fIds" maxlength="120" placeholder="Ex.: 1532, 2075"></div>
       <div class="field"><label for="fDesc">O que aconteceu <small>mín. 15 caracteres</small></label><textarea class="in" id="fDesc" maxlength="4000"></textarea><p class="note" style="margin:8px 0 0">Links de clipe (Medal, YouTube, Streamable) podem ser colados direto no texto.</p></div>
-      <div class="submit-row"><button class="btn primary big" id="fEnviar">Abrir ticket</button><span class="note">Um ticket aberto por vez. Você acompanha as respostas em <a href="#/meus-tickets">Meus tickets</a>.</span></div>
+      <div class="submit-row"><button class="btn primary big" id="fEnviar">Abrir ticket</button><span class="note">Aberto como <b>${esc(auth.user.nome)}</b>. Um ticket por vez. Você acompanha as respostas em <a href="#/meus-tickets">Meus tickets</a>.</span></div>
       <p class="erro" id="fErro" role="alert"></p>
     </div><aside class="tips" id="tips"></aside></div></div>`;
   return {titulo:"Abrir ticket",nav:"denunciar",html,after:()=>{
@@ -689,7 +706,7 @@ function pagAdmin(sub){
   const head=banner("Painel staff","Atenda as denúncias e os tickets da cidade.");
   const g=portao("#/admin"+(sub?"/"+sub:""));
   if(g) return {titulo:"Painel staff",nav:"admin",html:head+demoAviso()+g.html,after:g.after};
-  if(!auth.staff) return {titulo:"Painel staff",nav:"admin",html:head+demoAviso()+`<div class="callout danger"><p><b>Acesso restrito.</b> Só quem tem o cargo de staff no Discord da Noronha pode atender tickets. Se você acabou de receber o cargo, clique em <b>Sair</b> e conecte de novo.</p></div>`};
+  if(!auth.staff) return {titulo:"Painel staff",nav:"admin",html:head+demoAviso()+`<div class="callout danger"><p><b>Acesso restrito.</b> Só quem tem o <b>cargo de staff</b> no Discord da cidade pode atender tickets. Se você acabou de receber o cargo, clique em <b>Sair</b> e conecte de novo.</p></div>`};
   return {titulo:"Painel staff",nav:"admin",html:head+demoAviso()+`<div id="tk">Carregando…</div>`,after:()=>sub?drawDetalhe(sub,true):drawLista(true)};
 }
 
@@ -701,24 +718,27 @@ const poll=(fn,ms=20000)=>{ stopPoll(); timer=setInterval(fn,ms); };
 function navItems(){
   const it=[{id:"inicio",t:"Início",g:null}];
   PAGES.filter(p=>p.id!=="inicio").forEach(p=>it.push({id:p.id,t:p.titulo,g:p.grupo}));
-  it.push({id:"denunciar",t:"Abrir ticket",g:"Atendimento"},{id:"meus-tickets",t:"Meus tickets",g:"Atendimento"});
+  it.push({id:"denunciar",t:"Abrir ticket",g:"Atendimento"});
+  if(auth&&auth.autorizado) it.push({id:"meus-tickets",t:"Meus tickets",g:"Atendimento"});
   if(auth&&auth.staff) it.push({id:"admin",t:"Painel staff",g:"Atendimento"});
   return it;
 }
 function renderNav(cur){
   let html="",last;
   navItems().forEach(p=>{ if(p.g!==last&&p.g) html+=`<div class="group">${p.g}</div>`; last=p.g; html+=`<a href="#/${p.id}" ${p.id===cur?'aria-current="page"':""}>${p.t}</a>`; });
+  if(auth) html+=`<div class="group">Conta</div><a href="#/inicio" id="navSair">Sair (${esc(auth.user.nome)})</a>`;
   $("#nav").innerHTML=html;
+  const ns=$("#navSair"); if(ns) ns.onclick=e=>{e.preventDefault();logout();};
 }
 function renderTop(rota){
   const on=(r,...ids)=>ids.includes(rota)?"on":"";
   $("#topnav").innerHTML=
     `<a href="#/inicio" class="${on(0,"inicio")}">Início</a><a href="#/normas-do-discord" class="${on(0,"normas-do-discord","normas-da-cidade","conceitos-de-rp","punicoes")}">Regras</a>`+
-    (auth?`<a href="#/meus-tickets" class="${on(0,"meus-tickets")}">Meus tickets</a>`:"")+
+    (auth&&auth.autorizado?`<a href="#/meus-tickets" class="${on(0,"meus-tickets")}">Meus tickets</a>`:"")+
     (auth&&auth.staff?`<a href="#/admin" class="${on(0,"admin")}">Painel staff</a>`:"")+
     `<a href="#/denunciar" class="cta">Denunciar</a>`;
   $("#userArea").innerHTML=auth
-    ?`<span class="userchip"><img src="${esc(avatarUrl(auth.user))}" alt=""><b>${esc(auth.user.nome)}</b>${auth.staff?'<span class="tag warn">STAFF</span>':""}<button class="linkbtn" id="btnSair">Sair</button></span>`
+    ?`<span class="userchip" title="Conectado como ${esc(auth.user.nome)}"><img src="${esc(avatarUrl(auth.user))}" alt=""><b>${esc(auth.user.nome)}</b>${auth.staff?'<span class="tag warn">STAFF</span>':""}<button class="linkbtn" id="btnSair">Sair</button></span>`
     :`<button class="btn" id="btnConectar">${DEMO?"Entrar (demo)":"Conectar com Discord"}</button>`;
   const s=$("#btnSair"); if(s) s.onclick=logout;
   const c=$("#btnConectar"); if(c) c.onclick=()=>{ if(DEMO) location.hash="#/denunciar"; else loginDiscord(location.hash||"#/inicio"); };
